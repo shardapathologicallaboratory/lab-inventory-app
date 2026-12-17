@@ -15,9 +15,6 @@ const sharedConfig = {
     'electron',
     'better-sqlite3',
     'electron-updater',
-    'exceljs',
-    'xlsx',
-    'dotenv',
   ],
   alias: {
     '@shared': path.join(rootDir, 'shared'),
