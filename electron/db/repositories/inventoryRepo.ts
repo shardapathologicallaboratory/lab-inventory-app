@@ -263,6 +263,7 @@ export function createPurchaseInvoice(db: Database.Database, input: CreatePurcha
     const invoiceId = Number(invInfo.lastInsertRowid);
     const supplierRow = db.prepare(`SELECT name FROM suppliers WHERE id = ?`).get(input.supplier_id) as { name: string };
     const getItemStmt = db.prepare(`SELECT * FROM items WHERE id = ?`);
+    const findItemByNameStmt = db.prepare(`SELECT * FROM items WHERE name = ?`);
     const insertLineStmt = db.prepare(`
       INSERT INTO purchase_invoice_items (
         invoice_id, item_id, department_id, qty_purchased, batch_no, expiry_mmyy,
@@ -284,8 +285,23 @@ export function createPurchaseInvoice(db: Database.Database, input: CreatePurcha
     let totalAmount = 0;
 
     for (const line of input.lines) {
-      const item = getItemStmt.get(line.item_id) as MasterItem | undefined;
-      if (!item) throw new Error(`Item ID ${line.item_id} not found.`);
+      let item: MasterItem | undefined = line.item_id
+        ? (getItemStmt.get(line.item_id) as MasterItem | undefined)
+        : undefined;
+
+      if (!item && line.new_item) {
+        const cleanNewName = line.new_item.name.trim();
+        if (!cleanNewName) throw new Error('New inventory item name cannot be empty.');
+        item = findItemByNameStmt.get(cleanNewName) as MasterItem | undefined;
+        if (!item) {
+          item = saveItem(db, {
+            ...line.new_item,
+            department_id: line.new_item.department_id || line.department_id,
+          });
+        }
+      }
+
+      if (!item) throw new Error(`Item ID ${line.item_id ?? 'N/A'} not found.`);
 
       const qty = Number(line.qty_purchased);
       if (Number.isNaN(qty) || qty <= 0) {

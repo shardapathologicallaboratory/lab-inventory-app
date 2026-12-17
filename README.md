@@ -44,21 +44,32 @@ The Windows NSIS installer is generated in `release/`.
 The app uses `electron-updater` configured for GitHub Releases. On startup (and via **Backups & Settings → Check for Updates**), client PCs check GitHub over Ethernet without blocking offline use. When a new version finishes downloading in the background, a banner prompts:
 > *"Version X.X.X is ready — Click to Backup Data & Restart to Update."*
 
-### One-Time Setup
-1. Copy `.env.example` to `.env`:
-   ```env
-   GH_OWNER=your-github-username
-   GH_REPO=lab-inventory-app
-   GH_TOKEN=ghp_your_github_personal_access_token
-   ```
-   *(You can also set `owner` and `repo` directly under `build.publish[0]` in `package.json`.)*
-2. Make sure the GitHub repository (`https://github.com/shardapathologicallaboratory/lab-inventory-app`) exists under your `shardapathologicallaboratory` GitHub account (`package.json` and `.env.example` are already pre-configured with `shardapathologicallaboratory`).
-3. Ensure `GH_TOKEN` is a GitHub Personal Access Token with `repo` permission.
+### Publish Future Releases (Recommended: GitHub Actions Cloud Build)
 
-### Publish Every Future Release in One Command
-1. Bump the version in `package.json` (e.g. `npm.cmd version patch` or edit `"version": "1.0.1"`).
-2. Run:
+Because Windows 11 Smart App Control on some dev laptops blocks unsigned local NSIS stubs, the easiest way to build and publish `Lab-Inventory-Manager-Setup-X.X.X.exe` + `latest.yml` is via the included GitHub Actions workflow ([release.yml](.github/workflows/release.yml)):
+
+1. Create the repository `shardapathologicallaboratory/lab-inventory-app` on GitHub and push this folder:
+   ```powershell
+   git remote add origin https://github.com/shardapathologicallaboratory/lab-inventory-app.git
+   git add .
+   git commit -m "Prepare v1.0.0 release"
+   git push -u origin master
+   ```
+2. Trigger a release build (no `GH_TOKEN` `.env` needed—GitHub Actions uses `GITHUB_TOKEN` automatically):
+   ```powershell
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+   *(For future updates: bump `"version"` in `package.json`, commit, and push a matching `v1.0.1` tag—or click **Actions → Build & Publish Windows Release → Run workflow** on GitHub.)*
+3. Download `Lab-Inventory-Manager-Setup-1.0.0.exe` from your GitHub **Releases** tab and install it on your lab desktop.
+
+### Lab Desktop Updates (Online vs. Firewall-Blocked)
+- **If the lab desktop can reach GitHub over Ethernet:** The app checks GitHub Releases automatically on launch and shows *"Version X.X.X is ready — Click to Backup Data & Restart to Update."*
+- **If Windows Firewall blocks outbound internet on the lab desktop:** The app still runs 100% offline. Download the new `.exe` from GitHub Releases on another PC, copy it via USB, and run it on the lab desktop—it updates only the app binaries and leaves `Documents\LabInventoryData\lab_inventory.db` untouched.
+
+### Alternative: Local One-Command Release (On PCs with Smart App Control Off)
+1. Copy `.env.example` to `.env` and add your `GH_TOKEN` (with `repo` scope).
+2. Bump `"version"` in `package.json` and run:
    ```powershell
    npm.cmd run release
    ```
-This compiles the React UI + Electron main process, packages the Windows NSIS `.exe` installer + `latest.yml`, creates the GitHub Release for your repo, and uploads the binaries so all lab PCs auto-update cleanly.

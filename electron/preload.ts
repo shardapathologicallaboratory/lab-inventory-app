@@ -8,6 +8,7 @@ import type {
   Day1ImportResult,
   Day1ImportRow,
   Department,
+  GeminiInvoiceExtractResult,
   ItemHistoryEvent,
   MasterItem,
   MonthCountRow,
@@ -73,6 +74,20 @@ export interface LabInventoryApi {
   getUpdateStatus: () => Promise<UpdateStatusState>;
   checkForUpdates: () => Promise<UpdateStatusState>;
   backupAndRestartToUpdate: () => Promise<boolean>;
+  saveGeminiConfig: (input: {
+    apiKey?: string;
+    model?: string;
+    clearApiKey?: boolean;
+  }) => Promise<{ configured: boolean; model: string }>;
+  testGeminiConnection: () => Promise<{ ok: boolean; model: string; message: string }>;
+  extractInvoiceWithGemini: (input: {
+    base64Data: string;
+    mimeType: string;
+  }) => Promise<GeminiInvoiceExtractResult>;
+  windowsNativeOcr: (base64Data: string) => Promise<{
+    lines: string[];
+    words: Array<{ text: string; x: number; y: number; width: number; height: number }>;
+  }>;
   onUpdateStatus: (cb: (status: UpdateStatusState) => void) => () => void;
   onDatabaseRestored: (cb: () => void) => () => void;
 }
@@ -114,6 +129,10 @@ const api: LabInventoryApi = {
   getUpdateStatus: () => ipcRenderer.invoke('updater:getStatus'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   backupAndRestartToUpdate: () => ipcRenderer.invoke('updater:backupAndRestart'),
+  saveGeminiConfig: (input) => ipcRenderer.invoke('gemini:saveConfig', input),
+  testGeminiConnection: () => ipcRenderer.invoke('gemini:testConnection'),
+  extractInvoiceWithGemini: (input) => ipcRenderer.invoke('gemini:extractInvoice', input),
+  windowsNativeOcr: (base64Data) => ipcRenderer.invoke('ocr:windowsRecognize', base64Data),
   onUpdateStatus: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatusState) => cb(status);
     ipcRenderer.on('updater:status', listener);

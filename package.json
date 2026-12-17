@@ -50,6 +50,7 @@
   "build": {
     "appId": "com.labinventory.desktop",
     "productName": "Lab Inventory Manager",
+    "npmRebuild": false,
     "directories": {
       "output": "release"
     },
@@ -63,6 +64,7 @@
       "node_modules/@tesseract.js-data/**/*"
     ],
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
@@ -76,7 +78,8 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "artifactName": "Lab-Inventory-Manager-Setup-${version}.${ext}"
     },
     "publish": [
       {

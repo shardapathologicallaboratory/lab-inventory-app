@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Database,
+  Eye,
+  EyeOff,
   FolderOpen,
   HardDriveDownload,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import type { AppSettingsInfo, BackupFileInfo, UpdateStatusState } from '@shared/types';
 import { formatBytes } from '../utils/format';
@@ -27,6 +30,17 @@ export const Settings: React.FC<SettingsProps> = ({
   const [backups, setBackups] = useState<BackupFileInfo[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [geminiModel, setGeminiModel] = useState(settingsInfo?.geminiModel || 'gemini-3.5-flash-lite');
+  const [geminiBusy, setGeminiBusy] = useState(false);
+
+  useEffect(() => {
+    if (settingsInfo?.geminiModel) {
+      setGeminiModel(settingsInfo.geminiModel);
+    }
+  }, [settingsInfo?.geminiModel]);
 
   const loadBackups = async () => {
     const list = await window.labApi.listBackups();
@@ -76,6 +90,55 @@ export const Settings: React.FC<SettingsProps> = ({
 
   const handleCheckUpdates = async () => {
     await window.labApi.checkForUpdates();
+  };
+
+  const handleSaveGemini = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGeminiBusy(true);
+    setMessage(null);
+    try {
+      const res = await window.labApi.saveGeminiConfig({
+        apiKey: geminiApiKey,
+        model: geminiModel,
+      });
+      setGeminiApiKey('');
+      await onRefreshSettings();
+      setMessage({
+        type: 'ok',
+        text: res.configured
+          ? `Saved Gemini Vision settings (Model: ${res.model}).`
+          : 'Saved Gemini model. Enter an API key to enable Vision invoice parsing.',
+      });
+    } catch (err) {
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save Gemini settings.' });
+    } finally {
+      setGeminiBusy(false);
+    }
+  };
+
+  const handleClearGeminiKey = async () => {
+    setGeminiBusy(true);
+    setMessage(null);
+    try {
+      await window.labApi.saveGeminiConfig({ clearApiKey: true });
+      await onRefreshSettings();
+      setMessage({ type: 'ok', text: 'Cleared stored Gemini API key. App will use offline local OCR.' });
+    } finally {
+      setGeminiBusy(false);
+    }
+  };
+
+  const handleTestGemini = async () => {
+    setGeminiBusy(true);
+    setMessage(null);
+    try {
+      const res = await window.labApi.testGeminiConnection();
+      setMessage({ type: 'ok', text: res.message });
+    } catch (err) {
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Gemini connection test failed.' });
+    } finally {
+      setGeminiBusy(false);
+    }
   };
 
   return (
@@ -183,6 +246,104 @@ export const Settings: React.FC<SettingsProps> = ({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Gemini Vision Invoice Extractor */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-teal-600" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Gemini Vision Invoice Extractor (Phone Photos &amp; Dense Bills)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Reads 30+ row supplier photos in seconds over Ethernet; automatically falls back to offline PDF/OCR when offline
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              settingsInfo?.geminiConfigured
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {settingsInfo?.geminiConfigured ? 'Configured' : 'Not Configured'}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveGemini} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="md:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Gemini API Key {settingsInfo?.geminiConfigured ? '(Saved locally — enter new key to replace)' : ''}
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={showGeminiKey ? 'text' : 'password'}
+                  value={geminiApiKey}
+                  onChange={(e) => setGeminiApiKey(e.target.value)}
+                  placeholder={settingsInfo?.geminiConfigured ? '••••••••••••••••••••••••' : 'AIza...'}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-9 font-mono text-xs focus:border-teal-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeminiKey((v) => !v)}
+                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700"
+                >
+                  {showGeminiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">Gemini Model ID</label>
+            <input
+              type="text"
+              list="gemini-model-suggestions"
+              value={geminiModel}
+              onChange={(e) => setGeminiModel(e.target.value)}
+              placeholder="gemini-3.5-flash-lite"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-teal-600 focus:outline-none"
+            />
+            <datalist id="gemini-model-suggestions">
+              <option value="gemini-3.5-flash-lite" />
+              <option value="gemini-3.5-flash" />
+              <option value="gemini-flash-latest" />
+            </datalist>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 md:col-span-3">
+            <button
+              type="submit"
+              disabled={geminiBusy}
+              className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
+            >
+              {geminiBusy ? 'Saving...' : 'Save Gemini Settings'}
+            </button>
+            <button
+              type="button"
+              disabled={geminiBusy || !settingsInfo?.geminiConfigured}
+              onClick={handleTestGemini}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Test Connection
+            </button>
+            {settingsInfo?.geminiConfigured && (
+              <button
+                type="button"
+                disabled={geminiBusy}
+                onClick={handleClearGeminiKey}
+                className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Remove Key
+              </button>
+            )}
+          </div>
+        </form>
       </div>
 
       {/* Backup & Restore Management */}

@@ -20,6 +20,13 @@ import {
   parseOpeningStockFile,
 } from '../services/excelService';
 import {
+  extractInvoiceWithGemini,
+  getGeminiConfig,
+  saveGeminiConfig,
+  testGeminiConnection,
+} from '../services/geminiInvoiceService';
+import { runWindowsNativeOcr } from '../services/windowsOcrService';
+import {
   backupDataAndRestartToUpdate,
   checkForUpdatesNonBlocking,
   getUpdateStatus,
@@ -53,6 +60,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       .prepare(`SELECT value FROM app_settings WHERE key = 'auto_check_updates'`)
       .get() as { value: string } | undefined;
     const pub = readPackagePublishConfig();
+    const geminiCfg = getGeminiConfig(db);
 
     return {
       appVersion: app.getVersion(),
@@ -64,6 +72,8 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       githubOwner: pub.owner,
       githubRepo: pub.repo,
       autoCheckUpdates: autoCheckRow?.value !== 'false',
+      geminiConfigured: geminiCfg.apiKey.length > 0,
+      geminiModel: geminiCfg.model,
     };
   });
 
@@ -229,5 +239,27 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
   ipcMain.handle('updater:backupAndRestart', async () => {
     await backupDataAndRestartToUpdate();
     return true;
+  });
+
+  ipcMain.handle(
+    'gemini:saveConfig',
+    (_e, input: { apiKey?: string; model?: string; clearApiKey?: boolean }) => {
+      return saveGeminiConfig(getDb(), input);
+    }
+  );
+
+  ipcMain.handle('gemini:testConnection', async () => {
+    return testGeminiConnection(getDb());
+  });
+
+  ipcMain.handle(
+    'gemini:extractInvoice',
+    async (_e, input: { base64Data: string; mimeType: string }) => {
+      return extractInvoiceWithGemini(getDb(), input);
+    }
+  );
+
+  ipcMain.handle('ocr:windowsRecognize', async (_e, base64Data: string) => {
+    return runWindowsNativeOcr(base64Data);
   });
 }

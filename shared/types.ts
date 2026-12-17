@@ -54,7 +54,8 @@ export interface SaveItemInput {
 }
 
 export interface PurchaseInvoiceLineInput {
-  item_id: number;
+  item_id?: number;
+  new_item?: SaveItemInput;
   department_id: number;
   qty_purchased: number;
   batch_no: string;
@@ -231,6 +232,17 @@ export interface AppSettingsInfo {
   githubOwner: string;
   githubRepo: string;
   autoCheckUpdates: boolean;
+  geminiConfigured: boolean;
+  geminiModel: string;
+}
+
+export interface GeminiInvoiceExtractResult {
+  supplierName?: string;
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  printedGrandTotal?: number;
+  lines: ParsedInvoiceCandidateLine[];
+  modelUsed: string;
 }
 
 export type UpdateStatusState =
