@@ -18,6 +18,8 @@ import type {
   SaveMonthCountsInput,
   StoreIssueRecord,
   Supplier,
+  TelegramActivityRecord,
+  TelegramBotStatus,
   UpdateStatusState,
   YearlyTrendPoint,
 } from '@shared/types';
@@ -88,8 +90,16 @@ export interface LabInventoryApi {
     lines: string[];
     words: Array<{ text: string; x: number; y: number; width: number; height: number }>;
   }>;
+  saveTelegramConfig: (input: {
+    botToken?: string;
+    authorizedIds?: string;
+    clearToken?: boolean;
+  }) => Promise<TelegramBotStatus>;
+  listTelegramActivity: (limit?: number) => Promise<TelegramActivityRecord[]>;
+  reverseTelegramEntry: (logId: number) => Promise<boolean>;
   onUpdateStatus: (cb: (status: UpdateStatusState) => void) => () => void;
   onDatabaseRestored: (cb: () => void) => () => void;
+  onTelegramActivityUpdated: (cb: () => void) => () => void;
 }
 
 const api: LabInventoryApi = {
@@ -133,6 +143,9 @@ const api: LabInventoryApi = {
   testGeminiConnection: () => ipcRenderer.invoke('gemini:testConnection'),
   extractInvoiceWithGemini: (input) => ipcRenderer.invoke('gemini:extractInvoice', input),
   windowsNativeOcr: (base64Data) => ipcRenderer.invoke('ocr:windowsRecognize', base64Data),
+  saveTelegramConfig: (input) => ipcRenderer.invoke('telegram:saveConfig', input),
+  listTelegramActivity: (limit = 50) => ipcRenderer.invoke('telegram:listActivity', limit),
+  reverseTelegramEntry: (logId) => ipcRenderer.invoke('telegram:reverseEntry', logId),
   onUpdateStatus: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatusState) => cb(status);
     ipcRenderer.on('updater:status', listener);
@@ -142,6 +155,11 @@ const api: LabInventoryApi = {
     const listener = () => cb();
     ipcRenderer.on('app:databaseRestored', listener);
     return () => ipcRenderer.removeListener('app:databaseRestored', listener);
+  },
+  onTelegramActivityUpdated: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('telegram:activityUpdated', listener);
+    return () => ipcRenderer.removeListener('telegram:activityUpdated', listener);
   },
 };
 

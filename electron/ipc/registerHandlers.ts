@@ -27,6 +27,12 @@ import {
 } from '../services/geminiInvoiceService';
 import { runWindowsNativeOcr } from '../services/windowsOcrService';
 import {
+  getTelegramBotStatus,
+  getTelegramConfig,
+  saveTelegramConfig,
+  startOrRestartTelegramBot,
+} from '../services/telegramBotService';
+import {
   backupDataAndRestartToUpdate,
   checkForUpdatesNonBlocking,
   getUpdateStatus,
@@ -61,6 +67,7 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       .get() as { value: string } | undefined;
     const pub = readPackagePublishConfig();
     const geminiCfg = getGeminiConfig(db);
+    const tgCfg = getTelegramConfig(db);
 
     return {
       appVersion: app.getVersion(),
@@ -74,6 +81,9 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
       autoCheckUpdates: autoCheckRow?.value !== 'false',
       geminiConfigured: geminiCfg.apiKey.length > 0,
       geminiModel: geminiCfg.model,
+      telegramConfigured: tgCfg.botToken.length > 0,
+      telegramAuthorizedIds: tgCfg.authorizedIdsRaw,
+      telegramBotStatus: getTelegramBotStatus(),
     };
   });
 
@@ -261,5 +271,22 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
 
   ipcMain.handle('ocr:windowsRecognize', async (_e, base64Data: string) => {
     return runWindowsNativeOcr(base64Data);
+  });
+
+  ipcMain.handle(
+    'telegram:saveConfig',
+    async (_e, input: { botToken?: string; authorizedIds?: string; clearToken?: boolean }) => {
+      saveTelegramConfig(getDb(), input);
+      return startOrRestartTelegramBot(getDb, getMainWindow);
+    }
+  );
+
+  ipcMain.handle('telegram:listActivity', (_e, limit = 50) => {
+    return repo.listTelegramActivity(getDb(), limit);
+  });
+
+  ipcMain.handle('telegram:reverseEntry', (_e, logId: number) => {
+    repo.reverseTelegramEntry(getDb(), logId);
+    return true;
   });
 }

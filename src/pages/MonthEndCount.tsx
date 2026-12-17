@@ -102,13 +102,16 @@ export const MonthEndCount: React.FC = () => {
   const currentYear = now.getFullYear();
   const yearOptions = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
 
+  const selectedDept = departments.find((d) => d.id === departmentId);
+  const isCentralStoreSelected = selectedDept?.is_central_store === 1;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900">Month-End Technician Stock Count</h2>
           <p className="text-xs text-slate-500">
-            Reagents sum Shelf/Fridge Tests + In Machine Tests automatically; Central Store tracks remaining packs/units
+            Biochem &amp; Immuno enter Refrigerator/Shelf + In Machine tests alongside Received This Month; Central Store counts remaining boxes/packets
           </p>
         </div>
 
@@ -197,10 +200,14 @@ export const MonthEndCount: React.FC = () => {
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <th className="px-4 py-3 font-semibold">Item Name (NOP)</th>
                   <th className="px-3 py-3 font-semibold">Unit</th>
-                  <th className="px-3 py-3 text-right font-semibold">Opening</th>
-                  <th className="px-3 py-3 text-right font-semibold">Purchased / In</th>
-                  <th className="px-3 py-3 text-right font-semibold">Issued Out</th>
-                  <th className="w-36 px-3 py-3 font-semibold">Shelf / Fridge</th>
+                  <th className="px-3 py-3 text-right font-semibold">Prev Month Remaining</th>
+                  <th className="px-3 py-3 text-right font-semibold">Received This Month</th>
+                  {isCentralStoreSelected && (
+                    <th className="px-3 py-3 text-right font-semibold">Issued Out</th>
+                  )}
+                  <th className="w-36 px-3 py-3 font-semibold">
+                    {isCentralStoreSelected ? 'Store Remaining' : 'Fridge / Shelf'}
+                  </th>
                   <th className="w-32 px-3 py-3 font-semibold">In Machine</th>
                   <th className="px-3 py-3 text-right font-semibold">Total Remaining</th>
                   <th className="px-3 py-3 text-right font-semibold">Est. Consumed</th>
@@ -233,9 +240,11 @@ export const MonthEndCount: React.FC = () => {
                       <td className="px-3 py-2.5 text-right font-mono text-emerald-700">
                         +{formatNumber(row.purchased_in + row.issued_in)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-amber-700">
-                        {row.issued_out > 0 ? `-${formatNumber(row.issued_out)}` : '0'}
-                      </td>
+                      {isCentralStoreSelected && (
+                        <td className="px-3 py-2.5 text-right font-mono text-amber-700">
+                          {row.issued_out > 0 ? `-${formatNumber(row.issued_out)}` : '0'}
+                        </td>
+                      )}
                       <td className="px-3 py-2">
                         <input
                           type="number"

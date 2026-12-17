@@ -1,6 +1,6 @@
 {
   "name": "lab-inventory-app",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Standalone offline-capable Laboratory Inventory & Monthly Consumption Desktop Application for Central Store, Biochemistry, and Immuno",
   "main": "dist-electron/main.cjs",
   "author": "Lab Operations",
@@ -22,6 +22,7 @@
     "dotenv": "^16.4.7",
     "electron-updater": "^6.3.9",
     "exceljs": "^4.4.0",
+    "grammy": "^1.48.0",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^4.8.69",
     "tesseract.js": "^5.1.1",

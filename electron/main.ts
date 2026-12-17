@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog } from 'electron';
+import dns from 'node:dns';
 import path from 'node:path';
 import { closeDb, getDb } from './db/connection';
 import { runMigrations } from './db/migrations';
@@ -6,7 +7,10 @@ import { seedSampleDataIfEmpty } from './db/seed';
 import { registerIpcHandlers } from './ipc/registerHandlers';
 import { getLabDataPaths } from './paths';
 import { runWeeklyBackupIfDue } from './services/backup';
+import { startOrRestartTelegramBot, stopTelegramBot } from './services/telegramBotService';
 import { checkForUpdatesNonBlocking, initAutoUpdater } from './services/updater';
+
+dns.setDefaultResultOrder('ipv4first');
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -73,22 +77,25 @@ async function bootstrap() {
   initAutoUpdater(() => mainWindow);
   createWindow();
 
-  // Non-blocking background update check over Ethernet after UI renders
+  // Non-blocking background update check and Telegram polling over Ethernet after UI renders
   setTimeout(() => {
     void checkForUpdatesNonBlocking(() => mainWindow, false);
-  }, 4000);
+    void startOrRestartTelegramBot(getDb, () => mainWindow);
+  }, 3000);
 }
 
 app.whenReady().then(bootstrap);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
+    void stopTelegramBot();
     closeDb();
     app.quit();
   }
 });
 
 app.on('before-quit', () => {
+  void stopTelegramBot();
   closeDb();
 });
 

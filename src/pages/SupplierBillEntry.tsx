@@ -63,15 +63,23 @@ function inferNewItemDefaults(
 } {
   const central = departments.find((d) => d.is_central_store === 1) || departments[0];
   const biochem = departments.find((d) => d.code === 'BIOCHEM') || central;
+  const immuno = departments.find((d) => d.code === 'IMMUNO') || biochem;
   const upperPack = (packText || '').toUpperCase().trim();
   const upperName = productName.toUpperCase();
 
-  // Reagents / Test Kits (e.g. 50T, 25T, 20 T, 10T, 5T, 1TEST)
+  const isImmunoKeyword = /\b(T4|T3|TSH|PROLACTIN|FSH|LH|TORCH|HIV|TRIDOT|TROP|FERRITIN|VITAMIN|HBSAG|HCV|SYPHILIS|TYPHUS|SCRUB|WIDAL|LEPTO|MALARIA)\b/.test(
+    upperName
+  );
+  const isStationeryKeyword = /\b(MARKER|PEN|PENCIL|PAPER|A4|REGISTER|FILE|FOLDER|TAPE|STAPLER|ENVELOPE|STICKER|LABEL)\b/.test(
+    upperName
+  );
+
+  // Reagents / Test Kits (e.g. 50T, 25T, 20 T, 10T, 5T, 1TEST) stay directly in Immuno / Biochemistry lab stock
   const testMatch = upperPack.match(/^(\d+)\s*(?:T|TESTS?)$/);
   if (testMatch) {
     const tests = Math.max(1, Number(testMatch[1]));
     return {
-      department_id: biochem?.id ?? 1,
+      department_id: (isImmunoKeyword ? immuno?.id : biochem?.id) ?? 1,
       category: 'Reagents',
       tracking_mode: 'TESTS',
       purchase_unit: 'KIT',
@@ -80,17 +88,18 @@ function inferNewItemDefaults(
   }
 
   // Liquid / Gram consumables (e.g. 500ML, 25ML, 200GM, 4X5ML)
-  if (/\d+\s*(?:ML|GM|L)\b/.test(upperPack) || upperName.includes('STAIN') || upperName.includes('OIL') || upperName.includes('AGAR') || upperName.includes('SANITISER')) {
+  if (/\d+\s*(?:ML|GM|L)\b/.test(upperPack) || upperName.includes('STAIN') || upperName.includes('OIL') || upperName.includes('AGAR') || upperName.includes('SANITISER') || upperName.includes('SANITIZER')) {
+    const isReagentLiquid = upperName.includes('STAIN') || upperName.includes('WIDAL') || upperName.includes('AGAR');
     return {
-      department_id: central?.id ?? 1,
-      category: 'Daily Use Materials',
+      department_id: (isReagentLiquid ? (isImmunoKeyword ? immuno?.id : biochem?.id) : central?.id) ?? 1,
+      category: isReagentLiquid ? 'Reagents' : 'Daily Use Materials',
       tracking_mode: 'PACK_UNIT',
       purchase_unit: 'BOTTLE',
       tests_per_pack: 1,
     };
   }
 
-  // Pieces / Boxes / Packets (e.g. 100PC, 25 PC, PKT, 1PACK)
+  // Pieces / Boxes / Packets (e.g. 100PC, 25 PC, PKT, 1PACK) -> Central Store (Stationery or Daily Use)
   const unit: PurchaseUnit = upperPack.includes('BOX')
     ? 'BOX'
     : upperPack.includes('1PC') || upperName.includes('SCALE')
@@ -99,7 +108,7 @@ function inferNewItemDefaults(
 
   return {
     department_id: central?.id ?? 1,
-    category: 'Daily Use Materials',
+    category: isStationeryKeyword ? 'Stationery' : 'Daily Use Materials',
     tracking_mode: 'PACK_UNIT',
     purchase_unit: unit,
     tests_per_pack: 1,

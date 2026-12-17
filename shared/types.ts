@@ -222,6 +222,26 @@ export interface BackupFileInfo {
   createdAt: string;
 }
 
+export interface TelegramBotStatus {
+  running: boolean;
+  botUsername?: string;
+  authorizedCount: number;
+  lastError?: string;
+}
+
+export interface TelegramActivityRecord {
+  id: number;
+  telegram_user_id: string;
+  telegram_username: string | null;
+  raw_message: string;
+  action_type: 'PETTY_IN' | 'ISSUE' | 'COUNT';
+  summary: string;
+  reference_table: string | null;
+  reference_id: number | null;
+  status: 'COMMITTED' | 'REVERSED';
+  created_at: string;
+}
+
 export interface AppSettingsInfo {
   appVersion: string;
   schemaVersion: number;
@@ -234,6 +254,9 @@ export interface AppSettingsInfo {
   autoCheckUpdates: boolean;
   geminiConfigured: boolean;
   geminiModel: string;
+  telegramConfigured: boolean;
+  telegramAuthorizedIds: string;
+  telegramBotStatus: TelegramBotStatus;
 }
 
 export interface GeminiInvoiceExtractResult {

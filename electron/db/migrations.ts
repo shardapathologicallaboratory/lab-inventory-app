@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getLabDataPaths } from '../paths';
 
-export const TARGET_SCHEMA_VERSION = 1;
+export const TARGET_SCHEMA_VERSION = 2;
 
 interface Migration {
   version: number;
@@ -152,6 +152,45 @@ const MIGRATIONS: Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_counts_ym_dept_item ON monthly_stock_counts(year, month, department_id, item_id);
         CREATE INDEX IF NOT EXISTS idx_ledger_ym_dept_item ON stock_ledger(year, month, department_id, item_id);
         CREATE INDEX IF NOT EXISTS idx_ledger_item_date ON stock_ledger(item_id, event_date, id);
+      `);
+    },
+  },
+  {
+    version: 2,
+    description: 'Add petty_stock_entries (ad-hoc/stationery inward) and telegram_activity_log tables',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS petty_stock_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entry_date TEXT NOT NULL,
+          year INTEGER NOT NULL,
+          month INTEGER NOT NULL,
+          item_id INTEGER NOT NULL REFERENCES items(id),
+          department_id INTEGER NOT NULL REFERENCES departments(id),
+          qty REAL NOT NULL CHECK (qty > 0),
+          unit_rate_snapshot REAL NOT NULL DEFAULT 0,
+          total_value REAL NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT 'TELEGRAM' CHECK (source IN ('DESKTOP', 'TELEGRAM')),
+          staff_telegram_id TEXT,
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS telegram_activity_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          telegram_user_id TEXT NOT NULL,
+          telegram_username TEXT,
+          raw_message TEXT NOT NULL,
+          action_type TEXT NOT NULL CHECK (action_type IN ('PETTY_IN', 'ISSUE', 'COUNT')),
+          summary TEXT NOT NULL,
+          reference_table TEXT,
+          reference_id INTEGER,
+          status TEXT NOT NULL DEFAULT 'COMMITTED' CHECK (status IN ('COMMITTED', 'REVERSED')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_petty_ym_dept_item ON petty_stock_entries(year, month, department_id, item_id);
+        CREATE INDEX IF NOT EXISTS idx_telegram_log_date ON telegram_activity_log(created_at DESC, id DESC);
       `);
     },
   },

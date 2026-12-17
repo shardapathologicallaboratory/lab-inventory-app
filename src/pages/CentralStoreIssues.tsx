@@ -26,7 +26,8 @@ export const CentralStoreIssues: React.FC = () => {
     setItems(allItems);
     setIssues(recentIssues);
 
-    const centralItems = allItems.filter((i) => i.tracking_mode === 'PACK_UNIT' || depts.find((d) => d.id === i.department_id)?.is_central_store);
+    const centralDept = depts.find((d) => d.is_central_store === 1);
+    const centralItems = allItems.filter((i) => i.department_id === centralDept?.id);
     if (centralItems.length > 0 && !itemId) {
       setItemId(centralItems[0].id);
     }
@@ -40,11 +41,10 @@ export const CentralStoreIssues: React.FC = () => {
     void loadData();
   }, []);
 
+  // Only items held in Central Store (stationery, markers, tissue rolls, sanitizer, vials, syringes) can be issued
   const centralStoreItems = useMemo(() => {
     const centralDept = departments.find((d) => d.is_central_store === 1);
-    return items.filter(
-      (i) => i.department_id === centralDept?.id || i.tracking_mode === 'PACK_UNIT'
-    );
+    return items.filter((i) => i.department_id === centralDept?.id);
   }, [items, departments]);
 
   const targetDepartments = useMemo(

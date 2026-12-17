@@ -15,6 +15,7 @@ import type {
   SaveMonthCountsInput,
   StoreIssueRecord,
   Supplier,
+  TelegramActivityRecord,
   YearlyTrendPoint,
 } from '@shared/types';
 
@@ -566,6 +567,10 @@ function listRelevantItemsForDeptMonth(
           SELECT 1 FROM store_issues si
           WHERE si.item_id = i.id AND (si.to_department_id = ? OR si.from_department_id = ?) AND si.year = ? AND si.month = ?
         )
+        OR EXISTS (
+          SELECT 1 FROM petty_stock_entries pse
+          WHERE pse.item_id = i.id AND pse.department_id = ? AND pse.year = ? AND pse.month = ?
+        )
       )
       ORDER BY i.category ASC, i.name ASC
     `)
@@ -580,6 +585,9 @@ function listRelevantItemsForDeptMonth(
       year,
       month,
       departmentId,
+      departmentId,
+      year,
+      month,
       departmentId,
       year,
       month
@@ -608,6 +616,12 @@ export function getMonthCountSheet(
     WHERE pi.year = ? AND pi.month = ? AND pii.department_id = ? AND pii.item_id = ?
   `);
 
+  const getPettyInStmt = db.prepare(`
+    SELECT COALESCE(SUM(qty), 0) AS total
+    FROM petty_stock_entries
+    WHERE year = ? AND month = ? AND department_id = ? AND item_id = ?
+  `);
+
   const getIssuedInStmt = db.prepare(`
     SELECT COALESCE(SUM(qty), 0) AS total
     FROM store_issues
@@ -628,7 +642,9 @@ export function getMonthCountSheet(
       | { shelf_qty: number; in_machine_qty: number; total_remaining: number; notes: string | null; counted_at: string }
       | undefined;
 
-    const purchasedIn = (getPurchasedStmt.get(year, month, departmentId, item.id) as { total: number }).total;
+    const purchasedIn =
+      (getPurchasedStmt.get(year, month, departmentId, item.id) as { total: number }).total +
+      (getPettyInStmt.get(year, month, departmentId, item.id) as { total: number }).total;
     const issuedIn = (getIssuedInStmt.get(year, month, departmentId, item.id) as { total: number }).total;
     const issuedOut = (getIssuedOutStmt.get(year, month, departmentId, item.id) as { total: number }).total;
 
@@ -761,6 +777,12 @@ export function getMonthlyConsumptionReport(
     WHERE pi.year = ? AND pi.month = ? AND pii.department_id = ? AND pii.item_id = ?
   `);
 
+  const getPettyInStmt = db.prepare(`
+    SELECT COALESCE(SUM(qty), 0) AS total
+    FROM petty_stock_entries
+    WHERE year = ? AND month = ? AND department_id = ? AND item_id = ?
+  `);
+
   const getIssuedInStmt = db.prepare(`
     SELECT COALESCE(SUM(qty), 0) AS total
     FROM store_issues
@@ -794,7 +816,9 @@ export function getMonthlyConsumptionReport(
         | { total_remaining: number; is_opening_seed: number }
         | undefined;
 
-      const purchased = (getPurchasedStmt.get(year, month, dept.id, item.id) as { total: number }).total;
+      const purchased =
+        (getPurchasedStmt.get(year, month, dept.id, item.id) as { total: number }).total +
+        (getPettyInStmt.get(year, month, dept.id, item.id) as { total: number }).total;
       const issuedIn = (getIssuedInStmt.get(year, month, dept.id, item.id) as { total: number }).total;
       const issuedOut = (getIssuedOutStmt.get(year, month, dept.id, item.id) as { total: number }).total;
 
@@ -1131,4 +1155,195 @@ export function importDay1Rows(
   });
 
   return tx();
+}
+
+export interface CreatePettyStockInput {
+  entry_date: string;
+  item_id?: number;
+  new_item?: SaveItemInput;
+  department_id?: number;
+  qty: number;
+  unit_rate?: number;
+  source: 'DESKTOP' | 'TELEGRAM';
+  staff_telegram_id?: string;
+  notes?: string;
+}
+
+export function createPettyStockEntry(
+  db: Database.Database,
+  input: CreatePettyStockInput
+): {
+  id: number;
+  item: MasterItem;
+  department_name: string;
+  units_added: number;
+  current_stock: number;
+} {
+  const qty = Number(input.qty);
+  if (Number.isNaN(qty) || qty <= 0) throw new Error('Quantity must be greater than zero.');
+  const { year, month } = parseYmdYearMonth(input.entry_date);
+
+  const tx = db.transaction(() => {
+    let item: MasterItem | undefined = input.item_id
+      ? (db.prepare(`SELECT * FROM items WHERE id = ?`).get(input.item_id) as MasterItem | undefined)
+      : undefined;
+
+    if (!item && input.new_item) {
+      const cleanName = input.new_item.name.trim();
+      if (!cleanName) throw new Error('New item name is required.');
+      item = db.prepare(`SELECT * FROM items WHERE name = ?`).get(cleanName) as MasterItem | undefined;
+      if (!item) {
+        item = saveItem(db, input.new_item);
+      }
+    }
+
+    if (!item) throw new Error('Target item not found.');
+
+    const deptId = input.department_id || item.department_id;
+    const deptRow = db.prepare(`SELECT name FROM departments WHERE id = ?`).get(deptId) as
+      | { name: string }
+      | undefined;
+    if (!deptRow) throw new Error('Department not found.');
+
+    const multiplier = item.tracking_mode === 'TESTS' ? Math.max(1, item.tests_per_pack) : 1;
+    const unitsAdded = roundMoney(qty * multiplier);
+    const rateSnapshot =
+      input.unit_rate !== undefined && input.unit_rate >= 0
+        ? roundMoney(input.unit_rate)
+        : item.rate_per_tracking_unit;
+    const totalValue = roundMoney(unitsAdded * rateSnapshot);
+
+    if (input.unit_rate !== undefined && input.unit_rate > 0) {
+      db.prepare(`UPDATE items SET current_rate = ?, rate_per_tracking_unit = ?, updated_at = datetime('now') WHERE id = ?`).run(
+        roundMoney(input.unit_rate * multiplier),
+        rateSnapshot,
+        item.id
+      );
+    }
+
+    const res = db
+      .prepare(`
+        INSERT INTO petty_stock_entries (
+          entry_date, year, month, item_id, department_id, qty,
+          unit_rate_snapshot, total_value, source, staff_telegram_id, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        input.entry_date,
+        year,
+        month,
+        item.id,
+        deptId,
+        unitsAdded,
+        rateSnapshot,
+        totalValue,
+        input.source,
+        input.staff_telegram_id || null,
+        input.notes?.trim() || null
+      );
+
+    const pettyId = Number(res.lastInsertRowid);
+
+    db.prepare(`
+      INSERT INTO stock_ledger (
+        event_date, year, month, item_id, department_id, event_type,
+        reference_table, reference_id, qty_delta, unit_cost, notes
+      ) VALUES (?, ?, ?, ?, ?, 'PURCHASE', 'petty_stock_entries', ?, ?, ?, ?)
+    `).run(
+      input.entry_date,
+      year,
+      month,
+      item.id,
+      deptId,
+      pettyId,
+      unitsAdded,
+      rateSnapshot,
+      input.notes?.trim() || `Petty inward (${input.source})`
+    );
+
+    const updatedItem = db
+      .prepare(`SELECT i.*, d.name AS department_name FROM items i JOIN departments d ON d.id = i.department_id WHERE i.id = ?`)
+      .get(item.id) as MasterItem;
+
+    return {
+      id: pettyId,
+      item: updatedItem,
+      department_name: deptRow.name,
+      units_added: unitsAdded,
+      current_stock: computeCurrentStockForItemDept(db, item.id, deptId),
+    };
+  });
+
+  return tx();
+}
+
+export function deletePettyStockEntry(db: Database.Database, pettyId: number): void {
+  const tx = db.transaction(() => {
+    db.prepare(`DELETE FROM stock_ledger WHERE reference_table = 'petty_stock_entries' AND reference_id = ?`).run(
+      pettyId
+    );
+    db.prepare(`DELETE FROM petty_stock_entries WHERE id = ?`).run(pettyId);
+  });
+  tx();
+}
+
+export function logTelegramActivity(
+  db: Database.Database,
+  input: {
+    telegram_user_id: string;
+    telegram_username?: string;
+    raw_message: string;
+    action_type: 'PETTY_IN' | 'ISSUE' | 'COUNT';
+    summary: string;
+    reference_table?: string;
+    reference_id?: number;
+  }
+): TelegramActivityRecord {
+  const res = db
+    .prepare(`
+      INSERT INTO telegram_activity_log (
+        telegram_user_id, telegram_username, raw_message, action_type, summary, reference_table, reference_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(
+      input.telegram_user_id,
+      input.telegram_username || null,
+      input.raw_message,
+      input.action_type,
+      input.summary,
+      input.reference_table || null,
+      input.reference_id ?? null
+    );
+
+  return db
+    .prepare(`SELECT * FROM telegram_activity_log WHERE id = ?`)
+    .get(Number(res.lastInsertRowid)) as TelegramActivityRecord;
+}
+
+export function listTelegramActivity(db: Database.Database, limit = 50): TelegramActivityRecord[] {
+  return db
+    .prepare(`SELECT * FROM telegram_activity_log ORDER BY id DESC LIMIT ?`)
+    .all(limit) as TelegramActivityRecord[];
+}
+
+export function reverseTelegramEntry(db: Database.Database, logId: number): void {
+  const tx = db.transaction(() => {
+    const log = db
+      .prepare(`SELECT * FROM telegram_activity_log WHERE id = ?`)
+      .get(logId) as TelegramActivityRecord | undefined;
+    if (!log) throw new Error('Telegram activity entry not found.');
+    if (log.status === 'REVERSED') return;
+
+    if (log.reference_table === 'petty_stock_entries' && log.reference_id) {
+      deletePettyStockEntry(db, log.reference_id);
+    } else if (log.reference_table === 'store_issues' && log.reference_id) {
+      deleteStoreIssue(db, log.reference_id);
+    } else if (log.action_type === 'COUNT') {
+      throw new Error('Month-end counts can be updated directly on the Month-End Count screen.');
+    }
+
+    db.prepare(`UPDATE telegram_activity_log SET status = 'REVERSED' WHERE id = ?`).run(logId);
+  });
+
+  tx();
 }
