@@ -23,11 +23,19 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies and Electron native binary
+      - name: Install dependencies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm ci
+
+      - name: Rebuild better-sqlite3 for Electron
+        run: npx --yes @electron/rebuild -f -w better-sqlite3
+
+      - name: Verify better-sqlite3 inside Electron runtime
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
         run: |
-          npm ci --ignore-scripts
-          node node_modules/electron/install.js
-          npx prebuild-install -r electron -t 33.4.11 --path node_modules/better-sqlite3
+          .\node_modules\electron\dist\electron.exe -e "const D=require('better-sqlite3'); const db=new D(':memory:'); console.log('SQLITE_OK:', db.prepare('select sqlite_version() as v').get().v);"
 
       - name: Typecheck
         run: npm run typecheck
